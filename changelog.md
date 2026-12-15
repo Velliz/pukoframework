@@ -151,3 +151,38 @@ class Example extends Service {
 ### 1.2.0 (06 Jun 2021)
 * Pagination Class.
 * SQLServer integrations in DBI and DataTables.
+
+### Unreleased
+**Database (PDA)**
+* Oracle support in DBI with `dbType` `oci` (alias `oracle`), requires `pdo_oci`.
+* PostgreSQL improvements: `postgres` / `postgresql` aliases, default ports, inserted ids from `RETURNING`.
+* Transactions: `DBI::Transaction()`, `BeginTransaction()`, `Commit()`, `Rollback()` and `InTransaction()`; nested calls join the outer transaction.
+* `DBI::GetPdo($database)` returns a live PDO connection (`_get_pdo_instance()` kept); native PDO transactions are shared with DBI.
+* SQL injection hardening: table, column and procedure names are validated, values are bound with their type, MySQL uses native prepares without multi-statements, `Delete()` no longer builds values into the SQL.
+* `Update()` and `Delete()` without a where condition now throw an exception.
+* `Call()` with parameters fixed.
+
+**Plugins**
+* PostgreSQL, Oracle (12c+) and SQL Server (2012+) paging in `Paginations` and `DataTables` via the new `SqlPaging` trait.
+* `Paginations`: PostgreSQL now pages instead of returning every row, SQL Server `TOP` + `OFFSET` and total count fixed, `OrderBy()` works on every engine and accepts lists such as `created_at DESC, id`.
+* `DataTables`: search terms are bound parameters, sort column and direction are whitelisted, case-insensitive Oracle search, `length = -1` shows all rows.
+
+**Exception handler (PEH)**
+* Error output adds `ErrorId` (also in the `X-Error-Id` header and the log), `Type`, `Request`, chained `Previous` exceptions, `ExceptionCode` and `ValueException` validations.
+* PHP warnings report their real location and stack trace; trace arguments removed so the JSON stays valid and secrets do not leak.
+* Fatal errors (out of memory, time limit) are rendered as a normal error response; PHP `display_errors` is turned off once a handler is registered.
+* Console errors are readable text on STDERR.
+* Engine errors such as `TypeError` respond 500 instead of 403; PHP errors in views respond 500.
+
+**Sockets**
+* `Sockets` middleware completed: JSON event routing with `On()`, replies with request ids, rooms, broadcast, `Authenticate()` hook, allowed origins, keep-alive, max message size, `Every()` / `After()` timers and `Stop()`.
+* An error in a socket handler fails only that message instead of stopping the server.
+
+**Permission**
+* `#Permission` any-of with `|`: `roles@ADMIN|EDITOR`, combinable with `.` (all of).
+* Short form `#Permission PEGAWAI` with provider, auth class and data key from the new `config/permission.php`; the full form is unchanged. Providers can be written as `session`, `cookies` or `bearer`.
+* Not logged in or missing permission data now responds 401 instead of a PHP error; malformed comments raise clear `PDC-PERM` errors.
+
+**Other**
+* `composer.json` requires `ext-curl` and `ext-openssl`.
+
