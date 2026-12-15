@@ -16,9 +16,13 @@ use pukoframework\pda\DBI;
 class Paginations
 {
 
+    use SqlPaging;
+
     public $database = 'primary';
 
     public $query;
+
+    private $raw_query = '';
 
     public $http_verb = 'GET';
 
@@ -56,40 +60,37 @@ class Paginations
         }
     }
 
+    /**
+     * @param string $engine mysql, pgsql (postgres), sqlsrv (2012 or newer) or oci (oracle 12c or newer)
+     */
     public function SetDBEngine($engine = 'mysql')
     {
-        $this->db_engine = $engine;
+        $this->db_engine = self::NormalizeEngine($engine);
     }
 
     public function SetLength($length = 10)
     {
-        $this->length = $length;
+        $this->length = (int)$length;
     }
 
-    public function OrderBy($column, $sort) {
-        $this->order_column = $column;
-        $this->sort = $sort;
+    /**
+     * @param string $column one column or a list such as "created_at DESC, id"
+     * @param string $sort ASC or DESC, used for columns without their own direction
+     * @throws Exception
+     */
+    public function OrderBy($column, $sort = 'ASC')
+    {
+        //validated now so a bad value fails early; it is placed in the sql text
+        self::OrderClause((string)$column, (string)$sort);
+        $this->order_column = (string)$column;
+        $this->sort = strtoupper(trim((string)$sort));
     }
 
     public function SetQuery($query, $database = 'primary')
     {
         $this->database = $database;
-
-        $sql = "SELECT ";
-        if ($this->db_engine === 'sqlsrv') {
-            $sql = "SELECT TOP {$this->length} ";
-        }
-        $sql .= "*";
-        $sql .= " FROM ({$query}) ";
-        $sql .= "TEMP ";
-
-        if (strlen($this->order_column) > 0) {
-            if ($this->db_engine === 'mysql') {
-                $sql .= "ORDER BY {$this->order_column} {$this->sort} ";
-            }
-        }
-
-        $this->query = str_replace(';', '', $sql);
+        $this->raw_query = str_replace(';', '', $query);
+        $this->query = "SELECT * FROM ({$this->raw_query}) TEMP ";
     }
 
     /**
@@ -105,7 +106,7 @@ class Paginations
 
         $count_sql = "SELECT ";
         $count_sql .= "COUNT(*) results ";
-        $count_sql .= "FROM ({$this->query}) counter ";
+        $count_sql .= "FROM ({$this->raw_query}) counter ";
         $data = DBI::Prepare($count_sql, $this->database)->FirstRow();
 
         $total = intval($data['results']);
@@ -125,13 +126,11 @@ class Paginations
         }
 
         $paginate_param = "";
-        if ($this->db_engine === 'mysql') {
-            $paginate_param .= " LIMIT {$begin},{$this->length}";
+        $ordered = strlen($this->order_column) > 0;
+        if ($ordered) {
+            $paginate_param .= "ORDER BY " . self::OrderClause($this->order_column, $this->sort);
         }
-        //workaround for sql server version 2012 or newer
-        if ($this->db_engine === 'sqlsrv') {
-            $paginate_param .= " OFFSET {$begin} ROWS FETCH NEXT {$this->length} ROWS ONLY";
-        }
+        $paginate_param .= self::PagingClause($this->db_engine, $begin, $this->length, $ordered);
 
         $data = DBI::Prepare(($this->query . $paginate_param), $this->database)->GetData();
 

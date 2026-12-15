@@ -16,6 +16,8 @@ use pukoframework\Request;
 class DataTables
 {
 
+    use SqlPaging;
+
     const GET = 'GET';
     const POST = 'POST';
     const JSON_POST = 'JSON_POST';
@@ -105,9 +107,12 @@ class DataTables
         $this->http_verb = $verb;
     }
 
+    /**
+     * @param string $engine mysql, pgsql (postgres), sqlsrv (2012 or newer), sqlsrv2000 or oci (oracle 12c or newer)
+     */
     public function SetDBEngine($engine = 'mysql')
     {
-        $this->db_engine = $engine;
+        $this->db_engine = self::NormalizeEngine($engine);
     }
 
     /**
@@ -184,8 +189,8 @@ class DataTables
         $count_sql .= "COUNT(*) results ";
         $count_sql .= "FROM ({$raw_for_count}) counter ";
         $data = DBI::Prepare($count_sql, $this->database)->FirstRow();
-        $this->records_total = intval($data['results']);
-        $this->records_filtered = intval($data['results']);
+        $this->records_total = intval(self::RowValue($data ?? [], 'results'));
+        $this->records_filtered = $this->records_total;
 
         //search terms are bound as parameters, never placed in the sql text
         $search_values = [];
@@ -195,6 +200,9 @@ class DataTables
                 $search_values[$placeholder] = "%{$this->search_terms}%";
                 if ($this->db_engine === 'pgsql') {
                     $this->search_array[] = "CAST({$this->column_names[$i]} AS TEXT) ILIKE :{$placeholder}";
+                } elseif ($this->db_engine === 'oci') {
+                    //oracle LIKE is case sensitive and needs text for number and date columns
+                    $this->search_array[] = "LOWER(TO_CHAR({$this->column_names[$i]})) LIKE LOWER(:{$placeholder})";
                 } else {
                     $this->search_array[] = "{$this->column_names[$i]} LIKE :{$placeholder}";
                 }
@@ -207,11 +215,11 @@ class DataTables
             $search_param .= " WHERE {$likes} ";
 
             $filtered = DBI::Prepare(
-                ($this->query . $search_param),
+                "SELECT COUNT(*) results FROM ({$this->query}{$search_param}) filtered",
                 $this->database
-            )->GetData($search_values);
+            )->FirstRow($search_values);
 
-            $this->records_filtered = count($filtered);
+            $this->records_filtered = intval(self::RowValue($filtered ?? [], 'results'));
 
             //workaround for sql server version 2000 until 2010
             //raw query must contains: "ROW_NUMBER() OVER (ORDER BY ?) AS RowNumber"
@@ -228,18 +236,15 @@ class DataTables
             }
         }
 
+        $ordered = false;
         if ($this->order_index !== null && $this->order_dir !== null && isset($this->column_names[$this->order_index])) {
             $sort_order_dir = strtoupper($this->order_dir);
             $search_param .= " ORDER BY {$this->column_names[$this->order_index]} {$sort_order_dir}";
+            $ordered = true;
         }
-        if ($this->db_engine === 'mysql') {
-            $search_param .= " LIMIT {$this->start},{$this->length}";
-        }
-        if ($this->db_engine === 'sqlsrv') {
-            $search_param .= " OFFSET {$this->start} ROWS FETCH NEXT {$this->length} ROWS ONLY";
-        }
-        if ($this->db_engine === 'pgsql') {
-            $search_param .= " LIMIT {$this->length} OFFSET {$this->start}";
+        //datatables sends length -1 for "show all"
+        if ($this->length >= 0) {
+            $search_param .= self::PagingClause($this->db_engine, $this->start, $this->length, $ordered);
         }
 
         $data = DBI::Prepare(
@@ -263,7 +268,7 @@ class DataTables
         foreach ($data as $a_row) {
             $row = [];
             for ($i = 0; $i < $this->total_columns; $i++) {
-                $row[] = $a_row[$this->column_names[$i]];
+                $row[] = self::RowValue($a_row, $this->column_names[$i]);
             }
             $response['data'][] = $row;
         }
