@@ -12,6 +12,7 @@
 namespace pukoframework\peh;
 
 use Exception;
+use Throwable;
 use pte\CustomRender;
 use pte\exception\PteException as PteExceptionAlias;
 use pte\exception\PteException;
@@ -31,6 +32,7 @@ class ThrowView extends Exception implements
 {
 
     use ErrorFilter;
+    use ErrorInfo;
 
     /**
      * @var Pte
@@ -72,7 +74,7 @@ class ThrowView extends Exception implements
     {
         parent::__construct($message, PukoException::view);
 
-        $this->system_html = Framework::$factory->getRoot() . '/assets/system/';
+        $this->system_html = (Framework::$factory !== null ? Framework::$factory->getRoot() : '') . '/assets/system/';
         $this->message = $message;
 
         $response->useMasterLayout = false;
@@ -80,34 +82,17 @@ class ThrowView extends Exception implements
     }
 
     /**
-     * @param Exception $error
+     * @param Throwable $error
      * @return mixed|void
      * @throws PteException
      */
     public function ExceptionHandler($error)
     {
-        $emg['ErrorCode'] = PukoException::value;
-        $emg['Message'] = $error->getMessage();
-        $emg['File'] = $error->getFile();
-        $emg['LineNumber'] = $error->getLine();
-        $emg['Stacktrace'] = $error->getTrace();
+        $emg = $this->ThrowableDetails($error, PukoException::value);
+        $this->LogError(LogLevel::ALERT, $error->getMessage(), $emg);
 
-        foreach ($emg['Stacktrace'] as $key => $val) {
-            unset($val['args']);
-            $emg['Stacktrace'][$key] = $val;
-        }
-
-        $this->logger->log(LogLevel::ALERT, $error->getMessage(), $emg);
-
-        if (Framework::$factory->getEnvironment() === 'PROD') {
-            unset($emg['File']);
-            unset($emg['LineNumber']);
-            unset($emg['Stacktrace']);
-        }
-
-        $this->render->SetHtml($this->system_html . '/exception.html');
-        $this->render->SetValue($emg);
-        die($this->render->Output($this));
+        $status = $error instanceof Exception ? 200 : 500;
+        die($this->Render($emg, 'exception.html', $status));
     }
 
     /**
@@ -123,29 +108,54 @@ class ThrowView extends Exception implements
         if ($this->IsIgnorableError($error, $message, $file, $line)) {
             return true;
         }
+        $trace = $this->ErrorBacktrace();
 
-        $emg['ErrorCode'] = $this->getCode();
-        $emg['Message'] = $message;
-        $emg['File'] = $file;
-        $emg['LineNumber'] = $line;
-        $emg['Stacktrace'] = $this->getTrace();
+        $emg = $this->PhpErrorDetails($error, $message, $file, $line, $this->getCode(), $trace);
+        $this->LogError(LogLevel::ERROR, $message, $emg);
 
-        foreach ($emg['Stacktrace'] as $key => $val) {
-            unset($val['args']);
-            $emg['Stacktrace'][$key] = $val;
+        die($this->Render($emg, 'error.html', 500));
+    }
+
+    /**
+     * @param array $error
+     */
+    public function FatalHandler(array $error)
+    {
+        $emg = $this->PhpErrorDetails($error['type'], $error['message'], $error['file'], $error['line'], $this->getCode());
+        $this->LogError(LogLevel::CRITICAL, $error['message'], $emg);
+
+        try {
+            echo $this->Render($emg, 'error.html', 500);
+        } catch (Throwable $ex) {
+            echo htmlspecialchars("Error {$emg['ErrorId']}: " . ($this->IsProduction() ? 'Internal server error' : $emg['Message']));
+        }
+    }
+
+    /**
+     * @param array $emg
+     * @param string $template
+     * @param int $httpStatus
+     * @return string
+     * @throws PteException
+     */
+    private function Render(array $emg, $template, $httpStatus): string
+    {
+        $this->ClearOutput();
+        $this->SendHeaders($httpStatus, 'text/html; charset=utf-8');
+
+        $emg = $this->ProductionSafe($emg);
+        //previous, request and validations are flattened to text for the templates
+        if (isset($emg['Previous'])) {
+            $lines = [];
+            foreach ($emg['Previous'] as $previous) {
+                $lines[] = "{$previous['Type']}: {$previous['Message']} ({$previous['File']}:{$previous['LineNumber']})";
+            }
+            $emg['PreviousText'] = implode("\n", $lines);
         }
 
-        $this->logger->log(LogLevel::ERROR, $message, $emg);
-
-        if (Framework::$factory->getEnvironment() === 'PROD') {
-            unset($emg['File']);
-            unset($emg['LineNumber']);
-            unset($emg['Stacktrace']);
-        }
-
-        $this->render->SetHtml($this->system_html . '/error.html');
+        $this->render->SetHtml($this->system_html . $template);
         $this->render->SetValue($emg);
-        die($this->render->Output($this));
+        return $this->render->Output($this);
     }
 
     /**
@@ -179,6 +189,7 @@ class ThrowView extends Exception implements
     public function setLogger(LoggerInterface $logger)
     {
         $this->logger = $logger;
+        $this->HandleFatalErrors();
         return $this->logger;
     }
 

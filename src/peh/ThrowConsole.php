@@ -12,7 +12,7 @@
 namespace pukoframework\peh;
 
 use Exception;
-use pukoframework\Framework;
+use Throwable;
 use pukoframework\log\LoggerAwareInterface;
 use pukoframework\log\LoggerInterface;
 use pukoframework\log\LogLevel;
@@ -26,6 +26,7 @@ class ThrowConsole extends Exception
 {
 
     use ErrorFilter;
+    use ErrorInfo;
 
     /**
      * @var string
@@ -48,33 +49,14 @@ class ThrowConsole extends Exception
     }
 
     /**
-     * @param Exception $error
+     * @param Throwable $error
      */
     public function ExceptionHandler($error)
     {
-        $emg['ErrorCode'] = PukoException::value;
-        $emg['Message'] = $error->getMessage();
-        $emg['File'] = $error->getFile();
-        $emg['LineNumber'] = $error->getLine();
-        $emg['Stacktrace'] = $error->getTrace();
+        $emg = $this->ThrowableDetails($error, PukoException::value);
+        $this->LogError(LogLevel::ALERT, $error->getMessage(), $emg);
 
-        http_response_code(403);
-        header('Author: Puko Framework');
-        header('Content-Type: application/json');
-
-        $this->logger->log(LogLevel::ALERT, $error->getMessage(), $emg);
-
-        if (Framework::$factory->getEnvironment() === 'PROD') {
-            unset($emg['File']);
-            unset($emg['LineNumber']);
-            unset($emg['Stacktrace']);
-        }
-        $data = array(
-            'status' => 'error',
-            'exception' => $emg
-        );
-
-        print_r($data);
+        $this->Write($emg, 'EXCEPTION');
         exit(1);
     }
 
@@ -83,37 +65,85 @@ class ThrowConsole extends Exception
      * @param $message
      * @param $file
      * @param $line
+     * @return bool|void
      */
     public function ErrorHandler($error, $message, $file, $line)
     {
         if ($this->IsIgnorableError($error, $message, $file, $line)) {
             return true;
         }
+        $trace = $this->ErrorBacktrace();
 
-        $emg['ErrorCode'] = $this->getCode();
-        $emg['Message'] = $message;
-        $emg['File'] = $file;
-        $emg['LineNumber'] = $line;
-        $emg['Stacktrace'] = $this->getTrace();
+        $emg = $this->PhpErrorDetails($error, $message, $file, $line, $this->getCode(), $trace);
+        $this->LogError(LogLevel::ERROR, $message, $emg);
 
-        http_response_code(500);
-        header('Author: Puko Framework');
-        header('Content-Type: application/json');
-
-        $this->logger->log(LogLevel::ERROR, $message, $emg);
-
-        if (Framework::$factory->getEnvironment() === 'PROD') {
-            unset($emg['File']);
-            unset($emg['LineNumber']);
-            unset($emg['Stacktrace']);
-        }
-        $data = array(
-            'status' => 'error',
-            'exception' => $emg
-        );
-
-        print_r($data);
+        $this->Write($emg, 'ERROR');
         exit(1);
+    }
+
+    /**
+     * @param array $error
+     */
+    public function FatalHandler(array $error)
+    {
+        $emg = $this->PhpErrorDetails($error['type'], $error['message'], $error['file'], $error['line'], $this->getCode());
+        $this->LogError(LogLevel::CRITICAL, $error['message'], $emg);
+
+        $this->Write($emg, 'FATAL');
+    }
+
+    /**
+     * Readable text on STDERR, so it does not mix with the command output.
+     *
+     * [ERROR] E_WARNING (1014) id 3f2a9c1b7d4e
+     * Undefined variable $total
+     *   at /app/controller/console/Report.php:42
+     *   request: cli index.php console/report
+     *
+     * Stack trace:
+     *   #0 /app/vendor/.../Framework.php(180): controller\console\Report->main()
+     *
+     * @param array $emg
+     * @param string $label
+     */
+    private function Write(array $emg, $label)
+    {
+        $emg = $this->ProductionSafe($emg);
+
+        $code = $emg['ErrorCode'] . (isset($emg['ExceptionCode']) ? "/{$emg['ExceptionCode']}" : '');
+        $text = "[{$label}] {$emg['Type']} ({$code}) id {$emg['ErrorId']}" . PHP_EOL;
+        $text .= $emg['Message'] . PHP_EOL;
+        if (isset($emg['File'])) {
+            $text .= "  at {$emg['File']}:{$emg['LineNumber']}" . PHP_EOL;
+        }
+        if (isset($emg['Request'])) {
+            $text .= "  request: {$emg['Request']}" . PHP_EOL;
+        }
+        if (isset($emg['Validations'])) {
+            $text .= PHP_EOL . 'Validations:' . PHP_EOL;
+            foreach ($emg['Validations'] as $key => $value) {
+                $value = is_scalar($value) ? $value : json_encode($value);
+                $text .= "  {$key}: {$value}" . PHP_EOL;
+            }
+        }
+        if (isset($emg['Previous'])) {
+            $text .= PHP_EOL . 'Caused by:' . PHP_EOL;
+            foreach ($emg['Previous'] as $previous) {
+                $text .= "  {$previous['Type']}: {$previous['Message']} at {$previous['File']}:{$previous['LineNumber']}" . PHP_EOL;
+            }
+        }
+        if (!empty($emg['Stacktrace'])) {
+            $text .= PHP_EOL . 'Stack trace:' . PHP_EOL;
+            foreach ($emg['Stacktrace'] as $frame) {
+                $text .= "  #{$frame['no']} {$frame['file']}({$frame['line']}): {$frame['call']}" . PHP_EOL;
+            }
+        }
+
+        if (defined('STDERR')) {
+            fwrite(STDERR, $text);
+        } else {
+            echo $text;
+        }
     }
 
     /**
@@ -123,6 +153,7 @@ class ThrowConsole extends Exception
     public function setLogger(LoggerInterface $logger)
     {
         $this->logger = $logger;
+        $this->HandleFatalErrors();
         return $this->logger;
     }
 }

@@ -12,7 +12,7 @@
 namespace pukoframework\peh;
 
 use Exception;
-use pukoframework\Framework;
+use Throwable;
 use pukoframework\log\LoggerAwareInterface;
 use pukoframework\log\LoggerInterface;
 use pukoframework\log\LogLevel;
@@ -26,6 +26,7 @@ class ThrowService extends Exception
 {
 
     use ErrorFilter;
+    use ErrorInfo;
 
     /**
      * @var string
@@ -48,44 +49,16 @@ class ThrowService extends Exception
     }
 
     /**
-     * @param Exception $error
+     * @param Throwable $error
      */
     public function ExceptionHandler($error)
     {
-        $emg['ErrorCode'] = PukoException::value;
-        $emg['Message'] = $error->getMessage();
-        $emg['File'] = $error->getFile();
-        $emg['LineNumber'] = $error->getLine();
-        $emg['Stacktrace'] = $error->getTrace();
+        $emg = $this->ThrowableDetails($error, PukoException::value);
+        $this->LogError(LogLevel::ALERT, $error->getMessage(), $emg);
 
-        http_response_code(403);
-        header('Author: Puko Framework');
-        header('Content-Type: application/json');
-
-        $exception = array(
-            'error_code' => $emg['ErrorCode'],
-            'ErrorCode' => $emg['ErrorCode'],
-            'message' => $emg['Message'],
-            'Message' => $emg['Message'],
-            'File' => $emg['File'],
-            'LineNumber' => $emg['LineNumber'],
-            'Stacktrace' => $emg['Stacktrace'],
-        );
-
-        $this->logger->log(LogLevel::ALERT, $error->getMessage(), $emg);
-
-        if (Framework::$factory->getEnvironment() === 'PROD') {
-            unset($exception['File']);
-            unset($exception['LineNumber']);
-            unset($exception['Stacktrace']);
-        }
-
-        $data = array(
-            'status' => 'error',
-            'exception' => $exception
-        );
-
-        die(json_encode($data));
+        //exceptions thrown by the application keep 403, php engine errors (TypeError ...) are 500
+        $status = $error instanceof Exception ? 403 : 500;
+        die($this->Render($emg, 'error', $status));
     }
 
     /**
@@ -93,47 +66,53 @@ class ThrowService extends Exception
      * @param $message
      * @param $file
      * @param $line
+     * @return bool|void
      */
     public function ErrorHandler($error, $message, $file, $line)
     {
         if ($this->IsIgnorableError($error, $message, $file, $line)) {
             return true;
         }
+        $trace = $this->ErrorBacktrace();
 
-        $emg['ErrorCode'] = $this->getCode();
-        $emg['Message'] = $message;
-        $emg['File'] = $file;
-        $emg['LineNumber'] = $line;
-        $emg['Stacktrace'] = $this->getTrace();
+        $emg = $this->PhpErrorDetails($error, $message, $file, $line, $this->getCode(), $trace);
+        $this->LogError(LogLevel::ERROR, $message, $emg);
 
-        http_response_code(500);
-        header('Author: Puko Framework');
-        header('Content-Type: application/json');
+        die($this->Render($emg, 'failed', 500));
+    }
 
-        $exception = array(
+    /**
+     * @param array $error
+     */
+    public function FatalHandler(array $error)
+    {
+        $emg = $this->PhpErrorDetails($error['type'], $error['message'], $error['file'], $error['line'], $this->getCode());
+        $this->LogError(LogLevel::CRITICAL, $error['message'], $emg);
+
+        echo $this->Render($emg, 'failed', 500);
+    }
+
+    /**
+     * @param array $emg
+     * @param string $status
+     * @param int $httpStatus
+     * @return string
+     */
+    private function Render(array $emg, $status, $httpStatus): string
+    {
+        $this->ClearOutput();
+        $this->SendHeaders($httpStatus, 'application/json');
+
+        //error_code and message are kept for older clients
+        $exception = array_merge([
             'error_code' => $emg['ErrorCode'],
-            'ErrorCode' => $emg['ErrorCode'],
             'message' => $emg['Message'],
-            'Message' => $emg['Message'],
-            'File' => $emg['File'],
-            'LineNumber' => $emg['LineNumber'],
-            'Stacktrace' => $emg['Stacktrace'],
-        );
+        ], $this->ProductionSafe($emg));
 
-        $this->logger->log(LogLevel::ERROR, $message, $emg);
-
-        if (Framework::$factory->getEnvironment() === 'PROD') {
-            unset($exception['File']);
-            unset($exception['LineNumber']);
-            unset($exception['Stacktrace']);
-        }
-
-        $data = array(
-            'status' => 'failed',
-            'exception' => $exception
-        );
-
-        die(json_encode($data));
+        return self::Json([
+            'status' => $status,
+            'exception' => $exception,
+        ]);
     }
 
     /**
@@ -143,6 +122,7 @@ class ThrowService extends Exception
     public function setLogger(LoggerInterface $logger)
     {
         $this->logger = $logger;
+        $this->HandleFatalErrors();
         return $this->logger;
     }
 }
