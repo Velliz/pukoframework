@@ -117,9 +117,9 @@ class Permission implements Pdc
         $render->SetValue($data);
         if ($response->useHtmlLayout) {
             $render->SetHtml(sprintf('%s/assets/system/permission.html', Framework::$factory->getRoot()));
-            echo $render->Output($this, Pte::VIEW_HTML);
+            echo $render->Output(null, Pte::VIEW_HTML);
         } else {
-            echo $render->Output($this, Pte::VIEW_JSON);
+            echo $render->Output(null, Pte::VIEW_JSON);
         }
         exit();
     }

@@ -47,11 +47,12 @@ class Paginations
         $this->http_verb = $verb;
 
         //page length pointer
+        //cast to int: PHP 8 throws a TypeError on arithmetic with non-numeric strings
         if (isset($_GET['page'])) {
-            $this->page = $_GET['page'];
+            $this->page = (int)$_GET['page'];
         }
         if (isset($_GET['length'])) {
-            $this->length = $_GET['length'];
+            $this->length = (int)$_GET['length'];
         }
     }
 
@@ -96,7 +97,7 @@ class Paginations
      * @return array
      * @throws Exception
      */
-    public function GetDataPaginations(callable $callbacks = null)
+    public function GetDataPaginations(?callable $callbacks = null)
     {
         if (empty($_GET)) {
             return $this->response;
@@ -108,6 +109,11 @@ class Paginations
         $data = DBI::Prepare($count_sql, $this->database)->FirstRow();
 
         $total = intval($data['results']);
+
+        //PHP 8 throws DivisionByZeroError instead of returning INF
+        if ($this->length < 1) {
+            $this->length = 10;
+        }
 
         $begin = ($this->page > 1) ? ($this->page * $this->length) - $this->length : 0;
         $total_page = ceil($total / $this->length);

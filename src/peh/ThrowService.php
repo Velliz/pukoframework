@@ -25,6 +25,8 @@ class ThrowService extends Exception
     implements PukoException, LoggerAwareInterface
 {
 
+    use ErrorFilter;
+
     /**
      * @var string
      */
@@ -94,6 +96,10 @@ class ThrowService extends Exception
      */
     public function ErrorHandler($error, $message, $file, $line)
     {
+        if ($this->IsIgnorableError($error, $message, $file, $line)) {
+            return true;
+        }
+
         $emg['ErrorCode'] = $this->getCode();
         $emg['Message'] = $message;
         $emg['File'] = $file;

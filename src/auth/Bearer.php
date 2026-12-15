@@ -124,7 +124,8 @@ class Bearer
      */
     public function GetLoginData()
     {
-        $data = json_decode($this->Decrypt(Request::getBearerToken()), true);
+        //getBearerToken() returns null without a token: passing null to base64_decode() is deprecated since PHP 8.1
+        $data = json_decode((string)$this->Decrypt((string)Request::getBearerToken()), true);
         if ($data === null) {
             throw new Exception($this->errorText);
         }

@@ -12,6 +12,7 @@
 namespace pukoframework;
 
 use Exception;
+use pte\CustomRender;
 use pte\exception\PteException;
 use pte\Pte;
 use pukoframework\config\Config;
@@ -265,11 +266,13 @@ class Framework
             }
             $output = $this->render->Output($this->object, Pte::VIEW_HTML);
         }
+        //services are rendered as JSON and never need a custom renderer
+        $customRender = $this->object instanceof CustomRender ? $this->object : null;
         if ($this->pdc->isSubclassOf($service)) {
-            $output = $this->render->Output($this->object, Pte::VIEW_JSON);
+            $output = $this->render->Output($customRender, Pte::VIEW_JSON);
         }
         if ($this->pdc->isSubclassOf($service_numeric)) {
-            $output = $this->render->Output($this->object, Pte::VIEW_JSON_NUMERIC);
+            $output = $this->render->Output($customRender, Pte::VIEW_JSON_NUMERIC);
         }
         if ($this->pdc->isSubclassOf($console)) {
             exit(0);

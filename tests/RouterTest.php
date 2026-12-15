@@ -23,8 +23,9 @@ class RouterTest extends TestCase
         Request::OutputBufferStart();
         $thumb = imagecreatetruecolor(300, 300);
         imagejpeg($thumb);
-        $save = Request::OutputBufferFlush();
-        imagedestroy($thumb);
-        $this->assertNotNull($save);
+        $save = Request::OutputBufferClean();
+        //imagedestroy() is a no-op since PHP 8.0 and deprecated since PHP 8.5
+        unset($thumb);
+        $this->assertNotEmpty($save);
     }
 }

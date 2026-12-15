@@ -84,8 +84,9 @@ class DataTables
         $this->order_dir = isset($_POST['order'][0]['dir']) ? $_POST['order'][0]['dir'] : null;
 
         //page length pointer
-        $this->start = $_POST['start'];
-        $this->length = $_POST['length'];
+        //cast to int: PHP 8 throws a TypeError on arithmetic with non-numeric strings
+        $this->start = isset($_POST['start']) ? (int)$_POST['start'] : 0;
+        $this->length = isset($_POST['length']) ? (int)$_POST['length'] : 0;
 
         //search terms
         if (!empty($_POST['search']['value'])) {
@@ -160,7 +161,7 @@ class DataTables
      * DataTables POST ajax requests
      * @throws Exception
      */
-    public function GetDataTables(callable $callback = null)
+    public function GetDataTables(?callable $callback = null)
     {
         if (empty($_POST)) {
             return $this->response;

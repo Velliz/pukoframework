@@ -86,8 +86,12 @@ class CurlRequest
             curl_setopt($curl, CURLOPT_POSTFIELDS, $param);
         }
 
+        //curl_close() is a no-op since PHP 8.0 and deprecated since PHP 8.5:
+        //the handle is released when $curl goes out of scope.
         $response = curl_exec($curl);
-        curl_close($curl);
+        if (!is_string($response)) {
+            return null;
+        }
 
         return json_decode($response, true);
     }

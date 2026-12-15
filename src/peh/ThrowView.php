@@ -29,6 +29,9 @@ use pukoframework\Response;
 class ThrowView extends Exception implements
     PukoException, CustomRender, LoggerAwareInterface
 {
+
+    use ErrorFilter;
+
     /**
      * @var Pte
      */
@@ -117,6 +120,10 @@ class ThrowView extends Exception implements
      */
     public function ErrorHandler($error, $message, $file, $line)
     {
+        if ($this->IsIgnorableError($error, $message, $file, $line)) {
+            return true;
+        }
+
         $emg['ErrorCode'] = $this->getCode();
         $emg['Message'] = $message;
         $emg['File'] = $file;
