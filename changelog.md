@@ -152,7 +152,7 @@ class Example extends Service {
 * Pagination Class.
 * SQLServer integrations in DBI and DataTables.
 
-### Unreleased
+### 1.5.1 (15 Dec 2026)
 **Database (PDA)**
 * Oracle support in DBI with `dbType` `oci` (alias `oracle`), requires `pdo_oci`.
 * PostgreSQL improvements: `postgres` / `postgresql` aliases, default ports, inserted ids from `RETURNING`.
