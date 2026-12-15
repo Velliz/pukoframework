@@ -1,5 +1,6 @@
 <div align="center">
-  <img src="https://4.bp.blogspot.com/-5-ZTEcgqYU4/Wy_GAT3k3qI/AAAAAAAAFhw/X0n1kq0QrckmTf009xWUU_kseNZJWQScgCLcBGAs/s1600/puko-material-50.png" alt="Puko Framework Logo"</div>
+  <img src="https://4.bp.blogspot.com/-5-ZTEcgqYU4/Wy_GAT3k3qI/AAAAAAAAFhw/X0n1kq0QrckmTf009xWUU_kseNZJWQScgCLcBGAs/s1600/puko-material-50.png" alt="Puko Framework Logo">
+</div>
 
 <h1 align="center">Puko Framework [Core]</h1>
 
