@@ -29,9 +29,6 @@ use pukoframework\peh\ThrowView;
 use pukoframework\plugins\LanguageBinders;
 use ReflectionClass;
 use ReflectionException;
-use Ratchet\Server\IoServer;
-use Ratchet\Http\HttpServer;
-use Ratchet\WebSocket\WsServer;
 
 /**
  * Class Framework
@@ -278,15 +275,9 @@ class Framework
             exit(0);
         }
         if ($this->pdc->isSubclassOf($sockets)) {
-            $server = IoServer::factory(
-                new HttpServer(
-                    new WsServer(
-                        $this->object
-                    )
-                ),
-                $this->object->SOCKET_PORT
-            );
-            $server->run();
+            //blocks while the websocket server runs
+            $this->object->Serve();
+            exit(0);
         }
 
         echo $output;
