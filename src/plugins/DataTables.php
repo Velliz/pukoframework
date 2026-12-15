@@ -80,8 +80,16 @@ class DataTables
         $this->draw = Request::Post('draw', 0);
 
         //order pointer
-        $this->order_index = isset($_POST['order'][0]['column']) ? $_POST['order'][0]['column'] : null;
-        $this->order_dir = isset($_POST['order'][0]['dir']) ? $_POST['order'][0]['dir'] : null;
+        //only a column number and asc/desc are accepted, they are placed in the sql text
+        $this->order_index = null;
+        if (isset($_POST['order'][0]['column']) && is_numeric($_POST['order'][0]['column'])) {
+            $this->order_index = (int)$_POST['order'][0]['column'];
+        }
+        $this->order_dir = null;
+        if (isset($_POST['order'][0]['dir']) && is_string($_POST['order'][0]['dir'])) {
+            $dir = strtolower(trim($_POST['order'][0]['dir']));
+            $this->order_dir = in_array($dir, ['asc', 'desc'], true) ? $dir : null;
+        }
 
         //page length pointer
         //cast to int: PHP 8 throws a TypeError on arithmetic with non-numeric strings
@@ -89,7 +97,7 @@ class DataTables
         $this->length = isset($_POST['length']) ? (int)$_POST['length'] : 0;
 
         //search terms
-        if (!empty($_POST['search']['value'])) {
+        if (!empty($_POST['search']['value']) && is_string($_POST['search']['value'])) {
             $this->search_terms = $_POST['search']['value'];
         }
 
@@ -142,7 +150,8 @@ class DataTables
      */
     public function OverrideOrderDir(string $dir = 'asc')
     {
-        $this->order_dir = $dir;
+        $dir = strtolower(trim($dir));
+        $this->order_dir = in_array($dir, ['asc', 'desc'], true) ? $dir : 'asc';
     }
 
     /**
@@ -178,14 +187,16 @@ class DataTables
         $this->records_total = intval($data['results']);
         $this->records_filtered = intval($data['results']);
 
+        //search terms are bound as parameters, never placed in the sql text
+        $search_values = [];
         if ($this->search_terms !== null) {
             for ($i = 0; $i < count($this->column_names); $i++) {
-                //sql query workarounds for search single quotes
-                $st = str_replace("'", "\'", $this->search_terms);
+                $placeholder = "dt_search_{$i}";
+                $search_values[$placeholder] = "%{$this->search_terms}%";
                 if ($this->db_engine === 'pgsql') {
-                    $this->search_array[] = "CAST({$this->column_names[$i]} AS TEXT) ILIKE '%{$st}%'";
+                    $this->search_array[] = "CAST({$this->column_names[$i]} AS TEXT) ILIKE :{$placeholder}";
                 } else {
-                    $this->search_array[] = "{$this->column_names[$i]} LIKE '%{$st}%'";
+                    $this->search_array[] = "{$this->column_names[$i]} LIKE :{$placeholder}";
                 }
             }
         }
@@ -198,7 +209,7 @@ class DataTables
             $filtered = DBI::Prepare(
                 ($this->query . $search_param),
                 $this->database
-            )->GetData();
+            )->GetData($search_values);
 
             $this->records_filtered = count($filtered);
 
@@ -217,7 +228,7 @@ class DataTables
             }
         }
 
-        if ($this->order_index !== null && $this->order_dir !== null) {
+        if ($this->order_index !== null && $this->order_dir !== null && isset($this->column_names[$this->order_index])) {
             $sort_order_dir = strtoupper($this->order_dir);
             $search_param .= " ORDER BY {$this->column_names[$this->order_index]} {$sort_order_dir}";
         }
@@ -234,7 +245,7 @@ class DataTables
         $data = DBI::Prepare(
             ($this->query . $search_param),
             $this->database
-        )->GetData();
+        )->GetData($search_values);
 
         if ($callback !== null) {
             $data = $callback($data);
